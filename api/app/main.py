@@ -50,7 +50,11 @@ async def lifespan(app: FastAPI):
     settings = Settings.from_env()
     app.state.settings = settings
     app.state.manifest = None
-    source = ShardSourceClient(settings.shard_base_url, settings.shard_timeout_seconds)
+    source = ShardSourceClient(
+        settings.shard_base_url,
+        settings.shard_timeout_seconds,
+        settings.shard_max_concurrency,
+    )
     app.state.source = source
 
     # The shard source (and its seed step) may still be starting; wait for
@@ -156,8 +160,19 @@ async def serve_range(
         [s.stripe for s in spans],
     )
 
+    # One fairness session per range request: all of this request's slice
+    # fetches (direct and XOR repair) share it, and the scheduler
+    # round-robins between sessions, so a small read that arrives while
+    # this (possibly large) read still has batches queued starts fetching
+    # after the next slot releases instead of behind the whole backlog.
+    session = app.state.source.new_session(
+        label=f"range {object_id} [{offset},{end})"
+    )
     results: list[StripeRecovery] = await asyncio.gather(
-        *(recover_stripe(app.state.source, manifest, span) for span in spans)
+        *(
+            recover_stripe(app.state.source, manifest, span, session=session)
+            for span in spans
+        )
     )
 
     blocked = [r for r in results if not r.ok]
@@ -226,6 +241,7 @@ def create_app() -> FastAPI:
     @app.get("/", tags=["meta"])
     async def root() -> dict[str, Any]:
         manifest: Manifest | None = app.state.manifest
+        settings: Settings = app.state.settings
         return {
             "service": "archive-range-recovery-api",
             "version": app.version,
@@ -238,6 +254,8 @@ def create_app() -> FastAPI:
             ],
             "manifest_loaded": manifest is not None,
             "object_id": manifest.object_id if manifest else None,
+            "shard_max_concurrency": settings.shard_max_concurrency,
+            "shard_timeout_seconds": settings.shard_timeout_seconds,
         }
 
     @app.get("/healthz", tags=["meta"])
@@ -248,6 +266,9 @@ def create_app() -> FastAPI:
             "service": "archive-range-recovery-api",
             "manifest_loaded": manifest is not None,
             "object_id": manifest.object_id if manifest else None,
+            # Live fetch-scheduler view: in_flight never exceeds
+            # max_concurrency; queued fetches are waiting (uncounted) slots.
+            "shard_fetch": app.state.source.scheduler_stats(),
         }
 
     @app.get("/api/v1/objects/{object_id}/meta", tags=["objects"])

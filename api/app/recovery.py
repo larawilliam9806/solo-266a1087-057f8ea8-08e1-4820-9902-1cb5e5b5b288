@@ -13,11 +13,17 @@ Flow for one covered stripe:
 4. The stripe is successful only when every *needed* data slice is
    manifest-verified (directly or via a digest-checked reconstruction).
    Otherwise it is reported as a blocked stripe with per-slice diagnostics.
+
+All fetches above -- phase-1 direct reads and phase-2 repair reads -- go
+through the shard client's shared, configurable concurrency limit and are
+accounted to the same fairness ``session`` (one per range request), so a
+stripe's repair fetches neither bypass the cap nor starve other requests.
 """
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Hashable
 from dataclasses import dataclass, field
 
 from .manifest import Manifest
@@ -78,6 +84,8 @@ async def recover_stripe(
     source: ShardSourceClient,
     manifest: Manifest,
     span: StripeSpan,
+    *,
+    session: Hashable | None = None,
 ) -> StripeRecovery:
     stripe = span.stripe
     k = manifest.slice_bytes
@@ -95,7 +103,9 @@ async def recover_stripe(
             return
         attempted.add(slice_id)
         try:
-            data = await source.fetch_slice(manifest.object_id, stripe, slice_id)
+            data = await source.fetch_slice(
+                manifest.object_id, stripe, slice_id, session=session
+            )
         except SliceFetchError as exc:
             reports[slice_id] = SliceReport(
                 slice=slice_id,

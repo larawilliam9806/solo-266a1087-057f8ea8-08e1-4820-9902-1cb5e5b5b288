@@ -19,6 +19,7 @@ class Settings:
     manifest_url: str
     shard_base_url: str
     shard_timeout_seconds: float
+    shard_max_concurrency: int
     max_range_bytes: int
     manifest_retries: int
     host: str
@@ -38,6 +39,12 @@ class Settings:
             shard_base_url=shard_base_url.rstrip("/"),
             shard_timeout_seconds=float(
                 os.environ.get("SHARD_TIMEOUT_SECONDS", "5")
+            ),
+            # Shared cap on in-flight slice fetches (direct + XOR repair).
+            # Fetches beyond the cap queue; queueing time never counts as
+            # fetch timeout.
+            shard_max_concurrency=max(
+                1, int(os.environ.get("SHARD_MAX_CONCURRENCY", "16"))
             ),
             max_range_bytes=int(os.environ.get("MAX_RANGE_BYTES", str(64 * 1024 * 1024))),
             manifest_retries=int(os.environ.get("MANIFEST_RETRIES", "60")),

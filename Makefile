@@ -10,7 +10,8 @@ DATA_DIR ?= ./data
 OID ?= demo-archive-001
 
 .PHONY: help seed test unit compose-up compose-down compose-build demo selftest \
-        local-seed local-source local-api local-check clean
+        local-seed local-source local-api local-check local-concurrency-check \
+        demo-concurrency clean
 
 help:
 	@echo "Targets:"
@@ -21,8 +22,10 @@ help:
 	@echo "  compose-up      docker compose up -d --build"
 	@echo "  compose-down   docker compose down"
 	@echo "  demo            Run scripts/demo.sh against $(API_URL)/$(SOURCE_URL)"
+	@echo "  demo-concurrency  Run scripts/demo_concurrency.sh (needs low SHARD_MAX_CONCURRENCY)"
 	@echo "  selftest        Run scripts/selftest.py against live services"
 	@echo "  local-check     Seed + unit tests + start both apps + selftest + demo"
+	@echo "  local-concurrency-check  Big-object low-concurrency scheduler verification"
 
 seed:
 	$(PYTHON) shard_source/seed.py --data-dir $(DATA_DIR) --object-id $(OID)
@@ -47,6 +50,10 @@ compose-down:
 demo:
 	API_URL=$(API_URL) SOURCE_URL=$(SOURCE_URL) OBJECT_ID=$(OID) bash scripts/demo.sh
 
+demo-concurrency:
+	API_URL=$(API_URL) SOURCE_URL=$(SOURCE_URL) OBJECT_ID=$(OID) \
+	  bash scripts/demo_concurrency.sh
+
 selftest:
 	$(PYTHON) scripts/selftest.py --api $(API_URL) --source $(SOURCE_URL) \
 	  --original $(DATA_DIR)/objects/$(OID)/object.bin
@@ -65,6 +72,9 @@ local-api:
 
 local-check:
 	bash scripts/local_check.sh
+
+local-concurrency-check:
+	bash scripts/local_concurrency_check.sh
 
 clean:
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +

@@ -55,6 +55,11 @@ services:
       # Per-slice fetch budget: a timed-out slice is recovered from the other
       # two slices, so keep this comfortably below the injected timeout sleep.
       SHARD_TIMEOUT_SECONDS: "${SHARD_TIMEOUT_SECONDS:-4}"
+      # Shared cap on in-flight slice fetches (direct reads + XOR repair).
+      # Fetches beyond the cap wait for a slot; that queueing time never
+      # counts as fetch timeout, and sessions (one per range request) are
+      # served round-robin so small reads are not stuck behind large ones.
+      SHARD_MAX_CONCURRENCY: "${SHARD_MAX_CONCURRENCY:-16}"
       MAX_RANGE_BYTES: "67108864"
       MANIFEST_RETRIES: "60"
     ports:
